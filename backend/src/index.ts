@@ -3,6 +3,7 @@ import cors from 'cors'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { prisma } from './db'
+import { admin } from './firebase'
 
 const app = express()
 app.use(cors())
@@ -41,13 +42,40 @@ app.get('/api/tasks', authMiddleware, async (req: any, res) => {
 // Auth helper
 const JWT_SECRET = process.env.JWT_SECRET || 'devsecret'
 
-function authMiddleware(req: any, res: any, next: any) {
+async function authMiddleware(req: any, res: any, next: any) {
   const auth = req.headers.authorization
   if (!auth) return res.status(401).json({ error: 'Missing authorization' })
   const parts = auth.split(' ')
   if (parts.length !== 2 || parts[0] !== 'Bearer') return res.status(401).json({ error: 'Invalid auth header' })
+
+  const token = parts[1]
+
+  // If configured, verify Firebase ID token first
+  if (process.env.USE_FIREBASE_AUTH === 'true') {
+    try {
+      const decoded: any = await admin.auth().verifyIdToken(token)
+      // map Firebase user to local prisma user (by email) and set req.userId to prisma id
+      const email = decoded.email
+      if (email) {
+        let user = await prisma.user.findUnique({ where: { email } })
+        if (!user) {
+          user = await prisma.user.create({ data: { email, name: decoded.name || null } })
+        }
+        req.userId = user.id
+        return next()
+      }
+      // fallback: set firebase uid directly (may not match prisma ids)
+      req.userId = decoded.uid
+      return next()
+    } catch (e) {
+      console.error('Firebase token verification failed', e)
+      return res.status(401).json({ error: 'Invalid Firebase token' })
+    }
+  }
+
+  // Fallback to local JWT verification
   try {
-    const payload: any = jwt.verify(parts[1], JWT_SECRET)
+    const payload: any = jwt.verify(token, JWT_SECRET)
     req.userId = payload.userId
     next()
   } catch (e) {

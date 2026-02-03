@@ -1,14 +1,23 @@
 import React, { useEffect, useState } from 'react'
 import { api } from './api'
+import { signInEmail, signUpEmail, signInWithGoogle, signOut as firebaseSignOut } from './firebaseClient'
 
 function LoginForm({ onLogin }: any) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   async function submit(e: any) {
     e.preventDefault()
-    const res = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
-    localStorage.setItem('token', res.token)
-    onLogin(res.user)
+    if (import.meta.env.VITE_USE_FIREBASE_AUTH === 'true') {
+      try {
+        await signInEmail(email, password)
+        const user = await api('/api/me')
+        onLogin(user)
+      } catch (e:any) { alert(e.message || JSON.stringify(e)) }
+    } else {
+      const res = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+      localStorage.setItem('token', res.token)
+      onLogin(res.user)
+    }
   }
   return (
     <form onSubmit={submit} style={{display:'grid',gap:8}}>
@@ -25,9 +34,17 @@ function RegisterForm({ onLogin }: any) {
   const [password, setPassword] = useState('')
   async function submit(e: any) {
     e.preventDefault()
-    const res = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, name, password }) })
-    localStorage.setItem('token', res.token)
-    onLogin(res.user)
+    if (import.meta.env.VITE_USE_FIREBASE_AUTH === 'true') {
+      try {
+        await signUpEmail(email, password)
+        const user = await api('/api/me')
+        onLogin(user)
+      } catch (e:any) { alert(e.message || JSON.stringify(e)) }
+    } else {
+      const res = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, name, password }) })
+      localStorage.setItem('token', res.token)
+      onLogin(res.user)
+    }
   }
   return (
     <form onSubmit={submit} style={{display:'grid',gap:8}}>
@@ -93,7 +110,7 @@ function TasksView({ onLogout, selectedProjectId, selectedSprintId, projectSprin
     <div>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
         <h2>Tasks</h2>
-        <button onClick={()=>{ localStorage.removeItem('token'); onLogout() }}>Logout</button>
+        <button onClick={async()=>{ if (import.meta.env.VITE_USE_FIREBASE_AUTH === 'true') { await firebaseSignOut() } else { localStorage.removeItem('token') } onLogout() }}>Logout</button>
       </div>
       <form onSubmit={add} style={{display:'flex',gap:8,alignItems:'center'}}>
         <input value={title} onChange={e=>setTitle(e.target.value)} placeholder="New task title" />
@@ -138,18 +155,32 @@ export default function App(){
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [selectedSprintId, setSelectedSprintId] = useState<string | null>(null)
   const [projectSprints, setProjectSprints] = useState<any[]>([])
+  const [headerMsg, setHeaderMsg] = useState<string | null>(null)
 
   useEffect(()=>{
     const token = localStorage.getItem('token')
     if (token) api('/api/me').then(u=>setUser(u)).catch(()=>setUser(null))
   },[])
   if (!user) return (
-    <div style={{padding:20,fontFamily:'sans-serif',display:'grid',gap:16}}>
-      <h1>Nottion — Governança (MVP)</h1>
-      <div style={{display:'flex',gap:24}}>
-        <div><h3>Login</h3><LoginForm onLogin={setUser} /></div>
-        <div><h3>Register</h3><RegisterForm onLogin={setUser} /></div>
+    <div style={{padding:20,fontFamily:'Inter, system-ui, -apple-system, sans-serif',display:'grid',gap:16}}>
+      <h1 style={{margin:0}}>Nottion — Governança (MVP)</h1>
+      <div style={{display:'flex',gap:24,alignItems:'flex-start'}}>
+        <div style={{minWidth:320}}>
+          <h3 style={{marginTop:8}}>Login</h3>
+          <LoginForm onLogin={setUser} />
+        </div>
+        <div style={{minWidth:320}}>
+          <h3 style={{marginTop:8}}>Register</h3>
+          <RegisterForm onLogin={setUser} />
+        </div>
+        {import.meta.env.VITE_USE_FIREBASE_AUTH === 'true' && (
+          <div style={{minWidth:220}}>
+            <h3 style={{marginTop:8}}>OAuth</h3>
+            <GoogleButton onSuccess={async(u:any)=>{ setUser(u); setHeaderMsg('Logged in via Google') }} onError={(e:any)=>alert(e.message||JSON.stringify(e))} />
+          </div>
+        )}
       </div>
+      {headerMsg && <div style={{marginTop:8,color:'#0a0'}}>{headerMsg}</div>}
     </div>
   )
   async function handleSelectProject(pid: string | null){
@@ -171,17 +202,22 @@ export default function App(){
   return (
     <div style={{padding:20,fontFamily:'sans-serif'}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
-        <h1>Nottion — Governança (MVP)</h1>
-        <div style={{fontSize:12,color:'#444'}}>
-          {selectedProjectId ? (
-            <span>Filtro: Project <strong>{selectedProjectId}</strong></span>
-          ) : <span>Sem projeto selecionado</span>}
-          {selectedSprintId ? (
-            <span style={{marginLeft:12}}> / Sprint <strong>{selectedSprintId}</strong></span>
-          ) : null}
-          {(selectedProjectId || selectedSprintId) && (
-            <button style={{marginLeft:12}} onClick={()=>{ setSelectedProjectId(null); setSelectedSprintId(null); setProjectSprints([]) }}>Clear</button>
-          )}
+        <div>
+          <h1 style={{margin:0}}>Nottion — Governança (MVP)</h1>
+          <div style={{fontSize:12,color:'#444'}}>
+            {selectedProjectId ? (
+              <span>Filtro: Project <strong>{selectedProjectId}</strong></span>
+            ) : <span>Sem projeto selecionado</span>}
+            {selectedSprintId ? (
+              <span style={{marginLeft:12}}> / Sprint <strong>{selectedSprintId}</strong></span>
+            ) : null}
+            {(selectedProjectId || selectedSprintId) && (
+              <button style={{marginLeft:12}} onClick={()=>{ setSelectedProjectId(null); setSelectedSprintId(null); setProjectSprints([]) }}>Clear</button>
+            )}
+          </div>
+        </div>
+        <div style={{display:'flex',alignItems:'center',gap:12}}>
+          <UserHeader user={user} onLogout={()=>{ setUser(null); setHeaderMsg('Logged out') }} />
         </div>
       </div>
       <div style={{display:'flex',gap:24,marginTop:12}}>
@@ -261,6 +297,40 @@ function ProjectsView({ onSelectProject, onSelectSprint }: any){
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+function GoogleButton({ onSuccess, onError }: any){
+  const [loading, setLoading] = useState(false)
+  async function click() {
+    setLoading(true)
+    try{
+      await signInWithGoogle()
+      const u = await api('/api/me')
+      onSuccess && onSuccess(u)
+    }catch(e:any){ onError && onError(e) }
+    setLoading(false)
+  }
+  return (
+    <button onClick={click} disabled={loading} style={{display:'flex',alignItems:'center',gap:8,padding:'8px 12px',borderRadius:8,border:'1px solid #ddd',background:'#fff',cursor:'pointer'}}>
+      <svg width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M21.6 11.2h-9.6v2.8h5.6c-.4 2-2 5.2-5.6 5.2-3.2 0-5.8-2.8-5.8-6.2s2.6-6.2 5.8-6.2c1.9 0 3.2.8 3.9 1.4l2.6-2.6C17.2 3.4 15 2.4 12 2.4 6.4 2.4 2 7 2 12.6S6.4 23 12 23c6.4 0 10-4.4 10-10 0-.8-.1-1.4-.4-1.8z" fill="#EA4335"/></svg>
+      <span style={{fontWeight:600}}>Sign in with Google</span>
+      {loading && <span style={{marginLeft:8,fontSize:12,color:'#666'}}>Loading…</span>}
+    </button>
+  )
+}
+
+function UserHeader({ user, onLogout }: any){
+  const initials = (user?.name || user?.email || '').split(' ').map((s:any)=>s[0]).join('').slice(0,2).toUpperCase()
+  return (
+    <div style={{display:'flex',alignItems:'center',gap:12}}>
+      <div style={{width:40,height:40,borderRadius:20,background:'#1976d2',color:'#fff,',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700}}>{initials}</div>
+      <div style={{textAlign:'right'}}>
+        <div style={{fontSize:13,fontWeight:600}}>{user?.name || user?.email}</div>
+        <div style={{fontSize:12,color:'#666'}}>{user?.email}</div>
+      </div>
+      <button onClick={onLogout} style={{padding:'6px 10px',borderRadius:6,border:'1px solid #ddd',background:'#fff'}}>Logout</button>
     </div>
   )
 }

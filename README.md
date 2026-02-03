@@ -3,6 +3,7 @@
 Monorepo inicial com scaffold para ferramenta de governança estilo Notion (tabelas de dados, gestão de demandas e sprints).
 
 Estrutura:
+
 - `frontend/` — React + Vite + TypeScript web app
 - `backend/` — Node.js + Express + TypeScript API
 
@@ -13,6 +14,7 @@ Passos rápidos:
 3. Rodar frontend: `cd frontend && npm run dev`
 
 Decisões iniciais:
+
 - Frontend: React + TypeScript (Vite)
 - Backend: Node + Express + TypeScript
 - Banco: PostgreSQL (Prisma sugerido)
